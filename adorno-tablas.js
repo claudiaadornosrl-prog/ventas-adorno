@@ -879,9 +879,9 @@ function pintarMenu(){
       : tipo === 'num' ? `<div class="tt-rango"><input class="tt-in tt-d" inputmode="decimal" placeholder="desde" title="Desde (incluido)" value="${numIn(f.desde)}"><input class="tt-in tt-h" inputmode="decimal" placeholder="hasta" title="Hasta (incluido)" value="${numIn(f.hasta)}"></div>` : ''}
     <div class="tt-vals">
       <label class="tt-v todos"><input type="checkbox" data-a="todos"><span class="t">Todos</span><span class="n">${U.length}</span></label>
-      ${vals.slice(0, MAX_VALORES).map((v, i) => `<label class="tt-v" data-i="${i}"><input type="checkbox" data-i="${i}"${excl.has(v.k) ? '' : ' checked'}><span class="t${v.k === '' ? ' vacia' : ''}" title="${escH(v.t)}">${escH(v.t.length > 70 ? v.t.slice(0, 67) + '…' : v.t)}</span><span class="n">${v.n}</span></label>`).join('')}
+      <div class="tt-lista" style="display:contents"></div>
     </div>
-    ${muchos ? `<div class="tt-nota">Hay ${vals.length} valores distintos: se muestran los primeros ${MAX_VALORES}. Usá el buscador.</div>` : ''}
+    <div class="tt-nota tt-muchos" style="display:none"></div>
     <div class="tt-pie">
       ${activo(f) ? `<button type="button" class="tt-p" data-a="limpiar">${svg('cruz')}Limpiar filtro</button>` : '<span></span>'}
       <button type="button" class="tt-p" data-a="ocultar" title="Esconder esta columna (se recuerda en esta computadora)">${svg('ojoNo')}Ocultar columna</button>
@@ -894,12 +894,23 @@ function pintarMenu(){
   todos.checked = nExcl === 0; todos.indeterminate = nExcl > 0 && nExcl < vals.length;
   filtrarLista();
 }
+// (30-nov-2026, Productos · JP: «quiero buscar lo que no entra dentro de los primeros 300 y no me lo busca») antes se
+// dibujaban solo los primeros 300 valores y el buscador escondía o mostraba entre esos: lo que estaba más allá no aparecía
+// nunca. Ahora el buscador recorre TODOS los valores y dibuja los primeros 300 que coinciden.
 function filtrarLista(){
   if (!POP) return;
+  const caja = POP.el.querySelector('.tt-lista'); if (!caja) return;
   const q = norm((POP.el.querySelector('input.tt-q') || {}).value || '');
-  for (const lb of POP.el.querySelectorAll('.tt-vals label.tt-v[data-i]')){
-    const v = POP.vals[+lb.dataset.i];
-    lb.style.display = !q || (v && v.k.includes(q)) ? '' : 'none';
+  const T = vivo(POP.T) || POP.T, excl = ((T.st.filtros[POP.col.id] || {}).excl) || new Set();
+  const hay = [];
+  POP.vals.forEach((v, i) => { if (!q || v.k.includes(q)) hay.push(i); });
+  caja.innerHTML = hay.slice(0, MAX_VALORES).map(i => { const v = POP.vals[i];
+    return `<label class="tt-v" data-i="${i}"><input type="checkbox" data-i="${i}"${excl.has(v.k) ? '' : ' checked'}><span class="t${v.k === '' ? ' vacia' : ''}" title="${escH(v.t)}">${escH(v.t.length > 70 ? v.t.slice(0, 67) + '…' : v.t)}</span><span class="n">${v.n}</span></label>`; }).join('');
+  const nota = POP.el.querySelector('.tt-muchos');
+  if (nota){
+    const tx = hay.length > MAX_VALORES ? (q ? `${hay.length} valores coinciden: se muestran los primeros ${MAX_VALORES}. Seguí escribiendo para achicar la lista.` : `Hay ${hay.length} valores distintos: se muestran los primeros ${MAX_VALORES}. El buscador busca en todos.`)
+      : (q && !hay.length ? 'Ningún valor coincide con lo que escribiste.' : '');
+    nota.textContent = tx; nota.style.display = tx ? '' : 'none';
   }
 }
 function filtroDe(T, id){ let f = T.st.filtros[id]; if (!f){ f = T.st.filtros[id] = {q: '', excl: new Set(), desde: null, hasta: null, tipo: 'texto'}; } if (!f.excl) f.excl = new Set(); return f; }
