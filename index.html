@@ -705,7 +705,7 @@ window.ADORNO_SSO = (function () {
 <link rel="manifest" href="manifest.webmanifest" id="manifest-link">
 <link rel="apple-touch-icon" href="./icon-192-v2.png">
 <meta name="theme-color" content="#A65A42">
-<link rel="stylesheet" href="/hub/banner.css?v=6"><!-- banner común de los módulos (infra, 11-nov-2026) -->
+<link rel="stylesheet" href="/hub/banner.css?v=7"><!-- banner común de los módulos (infra, 11-nov-2026) · v7 (29-nov): la letra con un solo peso, para que se vean las negritas -->
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <script>
   // ── Manifest dinámico por local ──────────────────────────────────
@@ -723,16 +723,18 @@ window.ADORNO_SSO = (function () {
   })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js" integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp" crossorigin="anonymous"></script>
-<script src="/hub/seguridad.js?v=1"></script>
+<script src="/hub/seguridad.js?v=16"></script>  <!-- (29-nov) mismo número que el Hub: el service worker busca las piezas del Hub en las cachés de todos los módulos -->
 <script src="/hub/caras.js?v=10" defer></script>  <!-- (14-nov) «📷 Registra quién» del Hub: ADORNO_CARAS.registrar · v7 (15-nov): la cámara lee sin mostrarse · v10 (16-nov): el tiempo para reconocer corre recién con la cámara abierta -->
-<script src="/hub/autorizar.js?v=6" defer></script>  <!-- (15-nov) «Pide permiso» común del Hub: cara → celu → clave (ADORNO_AUTORIZAR.pedir) -->
+<script src="/hub/autorizar.js?v=7" defer></script>  <!-- (15-nov) «Pide permiso» común del Hub: cara → celu → clave (ADORNO_AUTORIZAR.pedir) · v7 (29-nov): letra con un solo peso -->
 <style>
 /* Tipografia institucional: URW Gothic (clon libre de Avant Garde),
    servida desde fonts/ del propio repo. */
 @font-face {
   font-family: 'URW Gothic';
   src: url('fonts/URWGothic-Book.ttf') format('truetype');
-  font-weight: 300 700;
+  /* (29-nov, Infra) un solo peso: con «300 700» el navegador creía que el archivo ya traía la negrita y no la armaba,
+     así que 600/700 salían igual de finos. Con 400 la arma sola. */
+  font-weight: 400;
   font-display: swap;
 }
 
@@ -4310,6 +4312,6 @@ if ('serviceWorker' in navigator) {
 </script>
 <script src="manual.js?v=61"></script>
 <script src="reporte.js?v=24"></script>
-<script src="adorno-tablas.js?v=abc48a63"></script>
+<script src="adorno-tablas.js?v=fc267a1d"></script>
 </body>
 </html>
