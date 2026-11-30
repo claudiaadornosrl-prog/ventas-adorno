@@ -45,6 +45,7 @@ function _manualSecciones() {
         'Si entraste por error con la cuenta del local (por ejemplo en el celular): en Ventas no hay botón Salir; andá al Hub (la casita de arriba a la derecha), 👤 → Salir, entrá con tu usuario y volvé a Ventas. Si Ventas te pide entrar, usá "Seguir con mi usuario" o "Entrar con tu usuario personal", no el botón del local. Salir cierra la sesión en todos los módulos de ese celular o compu.',
         'En el celular, si tenés varios locales, el selector de local va en una segunda fila debajo del banner, a lo ancho; arriba quedan el mes, el ⋮, el Reporte y la casita del Hub.',
         'La app de un local instalada en la compu del local (Ventas Alcorta, Ventas UNI…) entra solo con la cuenta de ese local. Para entrar con tu usuario, abrí Ventas en el navegador o desde el Hub, no desde esa app.',
+        'Qué versión tenés (26-nov): en una pestaña común se ve en el título de la pestaña, por ejemplo «Ventas · Claudia Adorno · v178». Si Ventas está instalado como app, la barra de la ventana muestra el nombre de la app del local y la versión, por ejemplo «Ventas Alcorta · Claudia Adorno · v178», y suma « · PRUEBA» si está en prueba. Sirve para decirle a JP qué versión estás usando.',
       ],
     },
     {

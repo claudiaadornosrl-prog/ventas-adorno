@@ -14,7 +14,9 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)))
+      // (29-nov, pedido de Infra con OK de JP) borrar SOLO las cachés viejas de Ventas: todos los módulos comparten
+      // claudiaadornosrl-prog.github.io, y antes esto borraba las de los demás (el POS se quedaba sin copia para andar sin internet)
+      Promise.all(keys.filter(k => k.startsWith('ventas-adorno-') && k !== CACHE_VERSION).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
