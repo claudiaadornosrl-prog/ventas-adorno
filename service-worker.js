@@ -1,5 +1,5 @@
 // Service Worker — Ventas Adorno
-const CACHE_VERSION = 'ventas-adorno-v179-filtro-todos';
+const CACHE_VERSION = 'ventas-adorno-v180-acciones-clodi';
 const CACHE_ASSETS = ['./', './index.html',
   './manual.js', './reporte.js', './adorno-tablas.js', './manifest.webmanifest',
   './manifest-alcorta.webmanifest', './manifest-unicenter.webmanifest', './manifest-oficina.webmanifest',

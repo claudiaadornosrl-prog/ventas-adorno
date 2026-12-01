@@ -3788,16 +3788,19 @@ async function verificarArqueoAyer(fecha, localId) {
   }
 }
 
-/** Vendedora solicita reabrir un día cerrado. Pide motivo y crea solicitud pendiente. */
-async function solicitarReaperturaAhora(fecha, localId) {
-  const motivo = prompt(`Solicitar reapertura del día ${fmtFecha(fecha)} en ${localId.toUpperCase()}.\n\nMotivo (mínimo 5 caracteres):`);
+/** Vendedora solicita reabrir un día cerrado. Pide motivo y crea solicitud pendiente.
+ *  (1-dic-2026) motivoDado: lo trae Clodi (acción pedir_reapertura_dia); entonces no se pregunta y un error se lanza
+ *  (lo muestra la tarjeta de Clodi). Devuelve true si la solicitud quedó enviada. */
+async function solicitarReaperturaAhora(fecha, localId, motivoDado) {
+  const motivo = motivoDado != null ? String(motivoDado)
+    : prompt(`Solicitar reapertura del día ${fmtFecha(fecha)} en ${localId.toUpperCase()}.\n\nMotivo (mínimo 5 caracteres):`);
   if (!motivo || motivo.trim().length < 5) {
     if (motivo !== null) toast('El motivo debe tener al menos 5 caracteres', true);
-    return;
+    return false;
   }
   const perm = await conPermiso('ventas.pedir_reapertura', localId, 'pedir que reabran el día');
-  if (!perm.ok) return;
-  if (!(await registrarQuien('ventas.pedir_reapertura', localId, { fecha, motivo: motivo.trim() }))) return;
+  if (!perm.ok) return false;
+  if (!(await registrarQuien('ventas.pedir_reapertura', localId, { fecha, motivo: motivo.trim() }))) return false;
   try {
     const { data, error } = await sb.rpc('solicitar_reapertura', conAut({
       p_local: localId,
@@ -3806,10 +3809,244 @@ async function solicitarReaperturaAhora(fecha, localId) {
     }, perm));
     if (error) throw error;
     toast('🙏 Solicitud enviada. El admin va a recibir el aviso.');
+    return true;
   } catch (e) {
+    if (motivoDado != null) throw e;
     alert('Error al solicitar reapertura: ' + e.message);
+    return false;
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// (1-dic-2026, JP vía la charla de Clodi) PRECARGAS DE CLODI · guía _shared/ACCIONES_CLODI.md
+// Clodi completa el formulario de Ventas y la persona lo manda con Enviar (en la tarjeta de Clodi o con el botón del
+// formulario): corre la misma función de siempre, con los permisos del Hub, la autorización y «registra quién».
+// Las 4 copian lo que ofrece la celda de la planilla según el permiso (editar a mano → factura oficina en día abierto →
+// pedir corrección) y el botón «Pedir reapertura». Nada de cerrar turnos o días, aprobar, reabrir ni borrar.
+// ═══════════════════════════════════════════════════════════════════════
+const _ACC_LOCALES = ['alcorta', 'unicenter', 'oficina'];
+const _ACC_ID = { efectivo: 'f-efectivo', tarjeta: 'f-tarjeta', qr: 'f-qr', vales: 'f-vales', online: 'f-online',
+  fc_oficina: 'f-fc-of', cant_transacciones: 'f-cant' };
+let _ACC_FORM = null;   // el formulario que dejó abierto la última precarga: { accion, fecha, local, … }
+const _accFecha = f => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`;
+const _accFmt = (campo, n) => campo === 'cant_transacciones' ? fmtN(n) : fmt$(n);
+const _accNum = x => (x === undefined || x === null || x === '') ? null : Number(x);
+const _accDesde = () => new Date(Date.now() - 10 * 60000).toISOString();   // margen por si el reloj de la compu no está justo
+function _accResalta(el) { if (el) el.classList.add('asist-resalta'); }   // se va con el formulario
+/** Los formularios de Ventas van con z-index 9999 y el panel de Clodi con 9001: tapaban el «Enviar» de la tarjeta.
+ *  En pantallas anchas (el formulario centrado no choca con el panel) el formulario va debajo del panel. En las angostas
+ *  queda arriba, para revisarlo entero, y se manda con el botón del formulario. */
+function _accDebajoDeClodi(el) { if (el && matchMedia('(min-width: 1150px)').matches) el.style.zIndex = '9000'; }
+/** Si la persona guarda con el botón del formulario, se anota: la tarjeta de Clodi después no lo vuelve a mandar. */
+function _accAlTocar(btn, leer) {
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (_ACC_FORM) Object.assign(_ACC_FORM, { porBoton: true, quiero: leer(), desde: _accDesde() });
+  }, true);
+}
+/** Lo que dice el formulario de editar al tocar Enviar o Guardar (la persona lo pudo cambiar). */
+function _accLeerEditar() {
+  const q = {};
+  for (const [c, id] of Object.entries(_ACC_ID)) {
+    const el = document.getElementById(id);
+    if (el && el.type !== 'hidden') q[c] = c === 'cant_transacciones' ? (el.value === '' ? 0 : parseInt(el.value)) : nmParse(el.value);
+  }
+  return q;
+}
+function _accPoner(el, texto) {
+  if (!el) return;
+  el.value = texto;
+  el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+/** Fecha y local de la acción, validados, con la fila del día (ventas_diarias_view) si existe. */
+async function _accDia(p, funcion) {
+  const fecha = String(p.fecha || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || isNaN(new Date(fecha + 'T12:00:00'))) return { error: 'la fecha tiene que ser un día (AAAA-MM-DD).' };
+  if (fecha > hoyISO()) return { error: `el ${_accFecha(fecha)} todavía no llegó.` };
+  let local = String(p.local || '').trim().toLowerCase();
+  if (!local) local = eligeLocal() ? (document.getElementById('sel-local')?.value || '') : (session?.local_id || '');
+  const vis = localesVisibles();
+  if (!LOCALES[local]) return { error: 'decime de qué local: ' + vis.map(l => NOMBRE_LOCAL[l]).join(', ') + '.' };
+  if (!vis.includes(local)) return { error: `no ves las ventas de ${NOMBRE_LOCAL[local]}.` };
+  if (funcion && puedoEn(funcion, local) === 'o') return { error: `tu usuario no puede hacer eso en ${NOMBRE_LOCAL[local]}.` };
+  const { data: v, error } = await sb.from('ventas_diarias_view').select('*').eq('local', local).eq('fecha', fecha).maybeSingle();
+  if (error) return { error: errTxt('no pude leer ese día: ' + error.message) };
+  return { fecha, local, v: v || null };
+}
+async function _accReleer(local, fecha) {
+  const { data } = await sb.from('ventas_diarias_view').select('*').eq('local', local).eq('fecha', fecha).maybeSingle();
+  return data || null;
+}
+const _accErrForm = () => (document.getElementById('form-error')?.textContent || '').trim();
+
+window.ADORNO_ACCIONES = (window.ADORNO_ACCIONES || []).concat([
+  {
+    nombre: 'editar_venta_dia',
+    descripcion: 'Abre «Editar venta del día» de la planilla de Ventas y cambia a mano los importes de un día de un local: efectivo, tarjeta (solo hasta junio 2026), MP/QR, vales, online, factura oficina o cantidad de tickets. Solo para quien tiene «Cambiar a mano cualquier importe». Mandá solamente los importes que la persona quiere cambiar; los demás quedan como están. No cierra el día ni lo marca como controlado.',
+    parametros: { type: 'object', properties: {
+      fecha: { type: 'string', description: 'Día, AAAA-MM-DD' },
+      local: { type: 'string', enum: _ACC_LOCALES, description: 'Local. Si no lo dice, el elegido arriba' },
+      efectivo: { type: 'number' }, tarjeta: { type: 'number', description: 'Tarjeta (Clover), solo hasta el 30-6-2026' },
+      qr: { type: 'number', description: 'Mercado Pago / QR' }, vales: { type: 'number' }, online: { type: 'number' },
+      fc_oficina: { type: 'number', description: 'Factura Oficina' }, cant_transacciones: { type: 'integer', description: 'Cantidad de tickets' },
+    }, required: ['fecha'] },
+    disponible: () => !!session && puedo('ventas.planilla') !== 'o' && puedo('ventas.editar_importes') !== 'o',
+    async preparar(p) {
+      const d = await _accDia(p, null);
+      if (d.error) return { ok: false, error: d.error };
+      const cambios = Object.keys(_ACC_ID).filter(c => _accNum(p[c]) !== null);
+      if (!cambios.length) return { ok: false, error: 'decime qué importe cambiar y por cuánto.' };
+      for (const c of cambios) {
+        const n = _accNum(p[c]);
+        if (!isFinite(n) || n < 0) return { ok: false, error: `${CAMPO_LABEL[c]}: tiene que ser un número, sin negativos.` };
+        if (c === 'cant_transacciones' && !Number.isInteger(n)) return { ok: false, error: 'la cantidad de tickets va sin decimales.' };
+      }
+      document.getElementById('modal')?.remove();
+      abrirEditar(d.fecha, d.local, d.v);
+      const lineas = [];
+      for (const c of cambios) {
+        const el = document.getElementById(_ACC_ID[c]);
+        if (!el || el.type === 'hidden') { cerrarModal(); return { ok: false, error: 'la tarjeta (Clover) se usó hasta junio de 2026: ese día no tiene ese campo.' }; }
+        const n = _accNum(p[c]), antes = d.v ? (+d.v[c] || 0) : 0;
+        _accPoner(el, c === 'cant_transacciones' ? String(n) : (n === 0 ? '0' : nmShow(n)));
+        lineas.push(`${CAMPO_LABEL[c]} ${_accFmt(c, antes)} → ${_accFmt(c, n)}`);
+      }
+      const btn = document.getElementById('btn-guardar');
+      _accResalta(btn); _accDebajoDeClodi(document.getElementById('modal')); _accAlTocar(btn, _accLeerEditar);
+      _ACC_FORM = { accion: 'editar_venta_dia', fecha: d.fecha, local: d.local, vId: d.v ? d.v.id : null };
+      return { ok: true, resumen: `${NOMBRE_LOCAL[d.local]} · ${_accFecha(d.fecha)}: ${lineas.join(' · ')}${d.v ? '' : ' (ese día no tenía planilla: se crea)'}` };
+    },
+    async confirmar() {
+      const e = _ACC_FORM;
+      if (!e || e.accion !== 'editar_venta_dia') return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      let quiero, yaEstaba = false;
+      if (document.getElementById('f-efectivo')) {
+        quiero = _accLeerEditar();
+        await guardarVenta(e.fecha, e.local, e.vId);
+        if (document.getElementById('f-efectivo')) return { ok: false, error: _accErrForm() || 'no se guardó (se canceló la autorización o falta el permiso).' };
+      } else if (e.porBoton) { quiero = e.quiero; yaEstaba = true; }
+      else return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      _ACC_FORM = null;
+      const v = await _accReleer(e.local, e.fecha);
+      const mal = Object.keys(quiero).filter(c => Math.abs((+v?.[c] || 0) - quiero[c]) > 0.005);
+      if (!v || mal.length) return { ok: false, error: 'la planilla no muestra el cambio' + (mal.length ? ' en ' + mal.map(c => CAMPO_LABEL[c]).join(', ') : '') + '. Revisala.' };
+      return { ok: true, mensaje: `${yaEstaba ? 'Ya lo habías guardado con el botón del formulario: quedó' : 'Listo, quedó guardada'} la planilla de ${NOMBRE_LOCAL[e.local]} del ${_accFecha(e.fecha)}.` };
+    },
+  },
+  {
+    nombre: 'cargar_factura_oficina',
+    descripcion: 'Abre «Factura Oficina» de la planilla de Ventas y carga el importe facturado en Oficina que corresponde a una venta de ese local ese día. Solo en un día ABIERTO; si el día ya está cerrado, usá pedir_correccion_venta. Para quien no tiene «Cambiar a mano cualquier importe» (ese usa editar_venta_dia).',
+    parametros: { type: 'object', properties: {
+      fecha: { type: 'string', description: 'Día, AAAA-MM-DD' },
+      local: { type: 'string', enum: _ACC_LOCALES, description: 'Local de la venta. Si no lo dice, el elegido arriba' },
+      valor: { type: 'number', description: 'Importe total de la factura oficina de ese día, en pesos' },
+    }, required: ['fecha', 'valor'] },
+    disponible: () => !!session && puedo('ventas.planilla') !== 'o' && puedo('ventas.editar_importes') === 'o' && puedo('ventas.fc_oficina') !== 'o',
+    async preparar(p) {
+      const d = await _accDia(p, 'ventas.fc_oficina');
+      if (d.error) return { ok: false, error: d.error };
+      const n = _accNum(p.valor);
+      if (n === null || !isFinite(n) || n < 0) return { ok: false, error: 'decime el importe de la factura oficina, en números.' };
+      if (d.v?.controlado) return { ok: false, error: `el ${_accFecha(d.fecha)} en ${NOMBRE_LOCAL[d.local]} ya está cerrado: hay que pedir la corrección.` };
+      const antes = d.v ? (+d.v.fc_oficina || 0) : 0;
+      abrirFcOficina(d.fecha, d.local, antes);
+      _accPoner(document.getElementById('fcof-valor'), n === 0 ? '0' : nmShow(n));
+      const w = document.getElementById('fcof-wrap'), btn = document.getElementById('fcof-ok');
+      _accResalta(btn); _accDebajoDeClodi(w); _accAlTocar(btn, () => nmParse(w.querySelector('#fcof-valor').value));
+      _ACC_FORM = { accion: 'cargar_factura_oficina', fecha: d.fecha, local: d.local };
+      return { ok: true, resumen: `Factura Oficina de ${NOMBRE_LOCAL[d.local]} del ${_accFecha(d.fecha)}: ${fmt$(antes)} → ${fmt$(n)}` };
+    },
+    async confirmar() {
+      const e = _ACC_FORM, w = document.getElementById('fcof-wrap'), btn = w?.querySelector('#fcof-ok');
+      if (!e || e.accion !== 'cargar_factura_oficina') return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      let quiero, yaEstaba = false;
+      if (btn) {
+        quiero = nmParse(w.querySelector('#fcof-valor').value);
+        await btn.onclick();
+        if (document.getElementById('fcof-wrap')) return { ok: false, error: (w.querySelector('#fcof-err')?.textContent || '').trim() || 'no se guardó (se canceló la autorización o falta el permiso).' };
+      } else if (e.porBoton) { quiero = e.quiero; yaEstaba = true; }
+      else return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      _ACC_FORM = null;
+      const v = await _accReleer(e.local, e.fecha);
+      if (!v || Math.abs((+v.fc_oficina || 0) - quiero) > 0.005) return { ok: false, error: 'la planilla no muestra la factura oficina nueva. Revisala.' };
+      return { ok: true, mensaje: `${yaEstaba ? 'Ya la habías guardado con el botón del formulario: quedó' : 'Listo, quedó'} la Factura Oficina de ${NOMBRE_LOCAL[e.local]} del ${_accFecha(e.fecha)}: ${fmt$(quiero)}.` };
+    },
+  },
+  {
+    nombre: 'pedir_correccion_venta',
+    descripcion: 'Abre «Pedir corrección» de la planilla de Ventas: le pide al administrador que corrija UN importe de un día de un local (efectivo, tarjeta, MP/QR, vales, online, factura oficina, cantidad de tickets, transferencia o cuenta corriente), con el valor correcto y el motivo. No cambia la planilla hasta que el administrador lo aprueba. Para quien no puede cambiar los importes a mano. Si son varios importes, es un pedido por cada uno.',
+    parametros: { type: 'object', properties: {
+      fecha: { type: 'string', description: 'Día, AAAA-MM-DD' },
+      local: { type: 'string', enum: _ACC_LOCALES, description: 'Local. Si no lo dice, el elegido arriba' },
+      campo: { type: 'string', enum: Object.keys(CAMPO_LABEL), description: 'qr = Mercado Pago / QR; cc = cuenta corriente; cant_transacciones = cantidad de tickets' },
+      valor_correcto: { type: 'number', description: 'El valor que debería tener' },
+      motivo: { type: 'string', description: 'Qué pasó (mínimo 5 letras), con las palabras de la persona' },
+    }, required: ['fecha', 'campo', 'valor_correcto', 'motivo'] },
+    disponible: () => !!session && puedo('ventas.planilla') !== 'o' && puedo('ventas.editar_importes') === 'o' && puedo('ventas.pedir_correccion') !== 'o',
+    async preparar(p) {
+      const d = await _accDia(p, 'ventas.pedir_correccion');
+      if (d.error) return { ok: false, error: d.error };
+      const campo = String(p.campo || '');
+      if (!CAMPO_LABEL[campo]) return { ok: false, error: 'decime qué importe hay que corregir (efectivo, MP, vales, online, factura oficina, tickets…).' };
+      const n = _accNum(p.valor_correcto), motivo = String(p.motivo || '').trim();
+      if (n === null || !isFinite(n)) return { ok: false, error: 'decime el valor correcto, en números.' };
+      if (motivo.length < 5) return { ok: false, error: 'falta el motivo: qué pasó.' };
+      if (campo === 'fc_oficina' && !d.v?.controlado && puedoEn('ventas.fc_oficina', d.local) !== 'o')
+        return { ok: false, error: `el ${_accFecha(d.fecha)} está abierto: la factura oficina la cargás directo (pedime «cargar la factura oficina»).` };
+      const antes = d.v ? (+d.v[campo] || 0) : 0;
+      document.getElementById('modal')?.remove();
+      abrirSolicitudCorreccion(d.fecha, d.local, campo, antes);
+      _accPoner(document.getElementById('f-correcto'), campo === 'cant_transacciones' ? String(n) : (n === 0 ? '0' : nmShow(n)));
+      _accPoner(document.getElementById('f-motivo'), motivo);
+      const btn = document.getElementById('btn-pedir');
+      _accResalta(btn); _accDebajoDeClodi(document.getElementById('modal')); _accAlTocar(btn, () => null);
+      _ACC_FORM = { accion: 'pedir_correccion_venta', fecha: d.fecha, local: d.local, campo, antes };
+      return { ok: true, resumen: `${NOMBRE_LOCAL[d.local]} · ${_accFecha(d.fecha)} · ${CAMPO_LABEL[campo]}: ${_accFmt(campo, antes)} → ${_accFmt(campo, n)} · motivo: «${motivo}»` };
+    },
+    async confirmar() {
+      const e = _ACC_FORM;
+      if (!e || e.accion !== 'pedir_correccion_venta') return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      let desde, yaEstaba = false;
+      if (document.getElementById('btn-pedir')) {
+        desde = _accDesde();
+        await enviarSolicitudCorreccion(e.fecha, e.local, e.campo, e.antes);
+        if (document.getElementById('btn-pedir')) return { ok: false, error: _accErrForm() || 'no se envió (se canceló la autorización o falta el permiso).' };
+      } else if (e.porBoton) { desde = e.desde; yaEstaba = true; }
+      else return { ok: false, error: 'el formulario ya no está abierto. Pedímelo de nuevo.' };
+      _ACC_FORM = null;
+      const { data } = await sb.from('ventas_correcciones').select('id').eq('local', e.local).eq('fecha', e.fecha).eq('campo', e.campo)
+        .gte('solicitado_at', desde).limit(1);
+      if (!data?.length) return { ok: false, error: 'no encuentro el pedido en la lista. Fijate en «Solicitudes» antes de mandarlo de nuevo.' };
+      return { ok: true, mensaje: `${yaEstaba ? 'Ya lo habías mandado con el botón del formulario: el' : 'Listo, el'} pedido de corrección de ${CAMPO_LABEL[e.campo]} del ${_accFecha(e.fecha)} quedó enviado; lo revisa el administrador.` };
+    },
+  },
+  {
+    nombre: 'pedir_reapertura_dia',
+    descripcion: 'Deja lista la solicitud para que el administrador REABRA un día ya cerrado de un local en Ventas (por ejemplo, para cerrar un turno que faltó), con el motivo. Solo la pide: reabre el administrador. Para quien no puede reabrir días.',
+    parametros: { type: 'object', properties: {
+      fecha: { type: 'string', description: 'Día cerrado, AAAA-MM-DD' },
+      local: { type: 'string', enum: _ACC_LOCALES, description: 'Local. Si no lo dice, el elegido arriba' },
+      motivo: { type: 'string', description: 'Para qué hay que reabrirlo (mínimo 5 letras), con las palabras de la persona' },
+    }, required: ['fecha', 'motivo'] },
+    disponible: () => !!session && puedo('ventas.planilla') !== 'o' && puedo('ventas.reabrir_cerrar_mes') === 'o' && puedo('ventas.pedir_reapertura') !== 'o',
+    async preparar(p) {
+      const d = await _accDia(p, 'ventas.pedir_reapertura');
+      if (d.error) return { ok: false, error: d.error };
+      const motivo = String(p.motivo || '').trim();
+      if (motivo.length < 5) return { ok: false, error: 'falta el motivo: para qué hay que reabrirlo.' };
+      if (!d.v?.controlado) return { ok: false, error: `el ${_accFecha(d.fecha)} en ${NOMBRE_LOCAL[d.local]} no está cerrado: no hace falta pedir la reapertura.` };
+      _accResalta(document.querySelector(`[onclick*="solicitarReaperturaAhora('${d.fecha}','${d.local}')"]`));
+      return { ok: true, resumen: `Pedido para reabrir el ${_accFecha(d.fecha)} en ${NOMBRE_LOCAL[d.local]} · motivo: «${motivo}»` };
+    },
+    async confirmar(p) {
+      const d = await _accDia(p, 'ventas.pedir_reapertura');
+      if (d.error) return { ok: false, error: d.error };
+      const ok = await solicitarReaperturaAhora(d.fecha, d.local, String(p.motivo || '').trim());
+      if (!ok) return { ok: false, error: 'no se envió (se canceló la autorización o falta el permiso).' };
+      return { ok: true, mensaje: `Listo, le llegó al administrador el pedido para reabrir el ${_accFecha(d.fecha)} en ${NOMBRE_LOCAL[d.local]}.` };
+    },
+  },
+]);
 
 /** Bandeja de solicitudes de reapertura.
  *  Admin: ve pendientes con botones aprobar/rechazar.
@@ -4310,7 +4547,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {});
 }
 </script>
-<script src="manual.js?v=63"></script>
+<script src="manual.js?v=64"></script>
 <script src="reporte.js?v=24"></script>
 <script src="adorno-tablas.js?v=cae6bdbf"></script>
 </body>
