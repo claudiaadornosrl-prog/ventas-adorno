@@ -953,6 +953,12 @@ th.col-oficina { background: #e5e7eb; color: #374151; } td.col-oficina { backgro
 .row-total td.col-alcorta { background: #bbf7d0; } .row-total td.col-unicenter { background: #bfdbfe; } .row-total td.col-oficina { background: #d1d5db; }
 .kpi-alcorta { border-top: 4px solid #16a34a; } .kpi-unicenter { border-top: 4px solid #2563eb; } .kpi-oficina { border-top: 4px solid #6b7280; }
 .kpi-activa { box-shadow: 0 0 0 2px #0f172a inset, var(--shadow); } .kpi-activa .kpi-label::after { content: ' · viendo'; font-weight: 400; opacity: .7; text-transform: none; }
+/* (27-dic, JP) «cuando tenga un local seleccionado, su recuadro se ponga de su color»: la tarjeta del local que estás viendo
+   va con el fondo y el borde de su color (los mismos tonos que los títulos de la planilla); Total general sigue con el borde oscuro */
+.kpi-row .kpi.kpi-alcorta.kpi-activa { background: #dcfce7; box-shadow: 0 0 0 2px #16a34a inset, var(--shadow); }
+.kpi-row .kpi.kpi-unicenter.kpi-activa { background: #dbeafe; box-shadow: 0 0 0 2px #2563eb inset, var(--shadow); }
+.kpi-row .kpi.kpi-oficina.kpi-activa { background: #e5e7eb; box-shadow: 0 0 0 2px #6b7280 inset, var(--shadow); }
+.kpi-row .kpi.kpi-alcorta.kpi-activa .kpi-label { color: #166534; } .kpi-row .kpi.kpi-unicenter.kpi-activa .kpi-label { color: #1e40af; } .kpi-row .kpi.kpi-oficina.kpi-activa .kpi-label { color: #374151; }
 /* (21-oct-2026, JP) vista de UN local: cabecera, encabezados de tabla, fila total y tarjetas con el color del local */
 body[data-local="alcorta"] .header { background: linear-gradient(90deg, #16a34a, #15803d); }
 body[data-local="unicenter"] .header { background: linear-gradient(90deg, #2563eb, #1d4ed8); }
@@ -2785,6 +2791,7 @@ function asegurarEstiloLocal(locales) {
     st.textContent += `
 th.col-${L} { background: ${mix(16)}; color: ${mix(75, 'black')}; } td.col-${L} { background: ${mix(7)}; } td.cell-derived.col-${L} { background: ${mix(16)}; border-left-color: ${mix(40)}; }
 .row-total td.col-${L} { background: ${mix(30)}; } .kpi-row .kpi.kpi-${L} { border-top: 4px solid ${F} !important; }   /* gana a la regla :not() del Total general */
+.kpi-row .kpi.kpi-${L}.kpi-activa { background: ${mix(16)}; box-shadow: 0 0 0 2px ${F} inset, var(--shadow); } .kpi-row .kpi.kpi-${L}.kpi-activa .kpi-label { color: ${mix(75, 'black')}; }   /* (27-dic) la tarjeta que estás viendo, de su color */
 body[data-local="${L}"] .header { background: linear-gradient(90deg, ${F}, ${mix(85, 'black')}); }
 body[data-local="${L}"] .table-wrap th { background: ${mix(16)}; color: ${mix(75, 'black')}; border-bottom-color: ${mix(40)}; }
 body[data-local="${L}"] .row-total { background: ${mix(30)}; }
@@ -4566,7 +4573,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {});
 }
 </script>
-<script src="manual.js?v=66"></script>
+<script src="manual.js?v=67"></script>
 <script src="reporte.js?v=24"></script>
 <script src="adorno-tablas.js?v=cae6bdbf"></script>
 </body>

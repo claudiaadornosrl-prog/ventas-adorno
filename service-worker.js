@@ -1,5 +1,5 @@
 // Service Worker — Ventas Adorno
-const CACHE_VERSION = 'ventas-adorno-v182-apellido-cierre';
+const CACHE_VERSION = 'ventas-adorno-v183-tarjeta-color';
 const CACHE_ASSETS = ['./', './index.html',
   './manual.js', './reporte.js', './adorno-tablas.js', './manifest.webmanifest',
   './manifest-alcorta.webmanifest', './manifest-unicenter.webmanifest', './manifest-oficina.webmanifest',
