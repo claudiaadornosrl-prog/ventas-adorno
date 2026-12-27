@@ -3555,7 +3555,10 @@ function _quienCerro(v) {
   }
   const nom = nombrePersona(v.controlado_nombre);
   const como = { cara: 'reconocida con la cámara', manual: 'elegida a mano, sin la cámara', admin: 'desde la cuenta de admin' }[v.controlado_modo] || '';
-  return { corto: nom.split(' ')[0], titulo: `Cerró ${nom}${como ? ' (' + como + ')' : ''}${hora ? ' · ' + hora : ''}`, manual: v.controlado_modo === 'manual' };
+  // (27-dic, JP) el tilde lleva el APELLIDO (antes el primer nombre: había varias «Maria»). Del legajo viene 'APELLIDO, NOMBRES'.
+  const _ap = String(v.controlado_nombre).split(',');
+  const corto = _ap.length > 1 ? nombrePersona(_ap[0]) : nom.split(' ').slice(-1)[0];
+  return { corto, titulo: `Cerró ${nom}${como ? ' (' + como + ')' : ''}${hora ? ' · ' + hora : ''}`, manual: v.controlado_modo === 'manual' };
 }
 
 /** Ventana «¿Quién cierra?»: devuelve el pase { id, empleado_id, nombre, modo } o null si la cierran. */
@@ -4563,7 +4566,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {});
 }
 </script>
-<script src="manual.js?v=65"></script>
+<script src="manual.js?v=66"></script>
 <script src="reporte.js?v=24"></script>
 <script src="adorno-tablas.js?v=cae6bdbf"></script>
 </body>
