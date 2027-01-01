@@ -418,9 +418,9 @@ function _repSinCategoria(act, k, $A) {
       <div class="r-ct">Artículos sin categoría
         <span class="r-muted">· ${sc.skus} SKU${sc.skus === 1 ? '' : 's'} · ${_rFmtK($A(sc.monto))} · ${p.toFixed(1)}% de la venta</span></div>
       <div style="font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px 12px;margin-bottom:8px;">
-        Estos artículos no tienen <b>Grupo</b> cargado en Dragonfish, así que no entran
-        en ningún rubro del cuadro de Categorías. Cargándoselo allá, desaparecen de acá
-        en el próximo reporte y su venta pasa al rubro que corresponda.</div>
+        Estos artículos no tienen <b>Grupo</b> cargado en el maestro de artículos, así que no entran
+        en ningún rubro del cuadro de Categorías. Cargándoselo en Productos (hasta 2026 era en el Dragonfish),
+        desaparecen de acá en el próximo reporte y su venta pasa al rubro que corresponda.</div>
       <table class="r-tbl"><thead><tr>
         <th>Artículo</th><th>SKU</th><th>Proveedor</th>
         <th class="r-num">Monto</th><th class="r-num">Unid.</th></tr></thead>
@@ -589,7 +589,9 @@ ${etiq}: ${_fmtV(otro, esMonto)}`;
     }).join('')).join('')}</div>`;
 
   // ── medios de pago (agrupar JJCO) ──
-  const MP_LBL = [[/^0/, 'Efectivo'], [/^TJ/, 'Tarjeta'], [/^(QR|MP)/, 'Mercado Pago'], [/^VC/, 'Vales'], [/^TRANS/, 'Transferencia'], [/^C$/, 'Cta. Cte.']];
+  // (1-ene-2027) el POS usa los mismos códigos que el Dragonfish y suma tres: USD (efectivo en dólares), WEBMP y WEBTR (tienda web)
+  const MP_LBL = [[/^0/, 'Efectivo'], [/^USD/, 'Efectivo en dólares'], [/^TJ/, 'Tarjeta'], [/^(QR|MP)/, 'Mercado Pago'], [/^LINK/, 'Link de pago'],
+    [/^WEBMP/, 'Mercado Pago (web)'], [/^WEBTR/, 'Transferencia (web)'], [/^VC/, 'Vales'], [/^TRANS/, 'Transferencia'], [/^C$/, 'Cta. Cte.']];
   const mp = {};
   for (const m of (act.medios_pago || [])) {
     const lbl = (MP_LBL.find(([re]) => re.test(m.co)) || [null, m.co || 'Otros'])[1];
@@ -804,7 +806,7 @@ async function _repRenderInteranual() {
 
     ${avisos.length ? `<div class="r-aviso">${avisos.map(a => `<div>⚠ ${_rEsc(a)}</div>`).join('')}</div>` : ''}
     <div class="r-muted" style="text-align:center;padding:8px 0 14px;">
-      Venta tomada de la planilla diaria (completa y verificada) · tickets, unidades y categorías del reporte del Dragonfish</div>`;
+      Venta tomada de la planilla diaria (completa y verificada) · tickets, unidades y categorías del reporte del Dragonfish (desde 2027, del POS)</div>`;
 }
 
 function _repToggle(cls, row) {

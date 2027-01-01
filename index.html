@@ -1072,7 +1072,7 @@ th.th-der + th.th-der { border-left: none; }
     <div class="kebab-wrap">
       <button class="hbtn" id="kebab-btn" onclick="toggleKebab(event)" title="Más opciones" aria-label="Más opciones"><span class="kebab-dot" id="kebab-dot"></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
       <div class="kebab-menu" id="kebab-menu">
-        <button id="btn-dragonfish-mes" onclick="cerrarKebab();abrirCargaDragonfish('mes')" title="Re-sincroniza desde Dragonfish los días NO cerrados del mes seleccionado. Los días cerrados no se tocan."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg><span>Resincronizar mes</span></button>
+        <button id="btn-dragonfish-mes" onclick="cerrarKebab();abrirCargaDragonfish('mes')" title="Vuelve a traer los días NO cerrados del mes seleccionado: del POS desde enero de 2027, del Dragonfish los meses anteriores. Los días cerrados no se tocan."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg><span>Resincronizar mes</span></button>
         <button id="btn-solicitudes" onclick="cerrarKebab();abrirGestionSolicitudes()" style="display:none;" title="Solicitudes de corrección pendientes de las vendedoras"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg><span>Solicitudes</span></button>
         <button id="btn-reaperturas" onclick="cerrarKebab();abrirBandejaReaperturas()" title="Solicitudes de reapertura de día"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m18 5 2 2"/><path d="m15 8 2 2"/></svg><span>Reaperturas</span></button>
         <button id="btn-control-cerrados" onclick="cerrarKebab();abrirControlCerrados()" style="display:none;" title="Días ya cerrados cuyos números cambiaron en Dragonfish después del cierre (control diario del daemon)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg><span>Días cerrados que cambiaron</span></button>
@@ -1748,6 +1748,8 @@ async function _mesSincronizado(localId, año, mes) {
   const mm = String(mes).padStart(2, '0');
   const primerDia = `${año}-${mm}-01`;
   const fechaUlt = `${año}-${mm}-${String(new Date(año, mes, 0).getDate()).padStart(2, '0')}`;
+  // (1-ene-2027) desde enero de 2027 la planilla la carga el POS solo, cada 15 minutos: no hay sync de fin de mes que hacer
+  if (esDelPOS(primerDia)) return true;
   const { data: vd } = await sb.from('ventas_diarias')
     .select('id').eq('local', localId).eq('fecha', fechaUlt).maybeSingle();
   if (vd) return true;
@@ -3181,7 +3183,10 @@ async function abrirCargaDragonfish(modo) {
     const ultDia = new Date(año, mes, 0).getDate();
     hasta = `${año}-${String(mes).padStart(2,'0')}-${String(ultDia).padStart(2,'0')}`;
     label = `${meses[mes-1]} ${año}`;
-    if (!confirm(`Resincronizar TODO ${label} de ${LOCALES[localId].nombre} desde Dragonfish.\n\nVa a sobreescribir cualquier dato manual del mes con los valores actuales del Dragonfish.\n\n¿Confirmás?`)) return;
+    // (1-ene-2027) desde enero de 2027 los días los trae el POS; antes, el Dragonfish
+    if (esDelPOS(desde)) {
+      if (!confirm(`Volver a traer del POS todo ${label} de ${LOCALES[localId].nombre}.\n\nSe actualizan los días que no estén cerrados. Un día cargado a mano queda como está.\n\n¿Confirmás?`)) return;
+    } else if (!confirm(`Resincronizar TODO ${label} de ${LOCALES[localId].nombre} desde Dragonfish.\n\nVa a sobreescribir cualquier dato manual del mes con los valores actuales del Dragonfish.\n\n¿Confirmás?`)) return;
   } else {
     // '3d' = últimos 3 días (hoy, ayer, antesdeayer)
     const hoy = new Date();
@@ -3192,8 +3197,8 @@ async function abrirCargaDragonfish(modo) {
     label = 'últimos 3 días';
   }
 
-  // (13-nov) «Resincronizar el mes desde el Dragonfish» del Hub
-  if (!(await conPermiso('ventas.resincronizar', localId, 'resincronizar desde el Dragonfish')).ok) return;
+  // (13-nov) «Resincronizar el mes desde el Dragonfish» del Hub (desde 2027, también «volver a traer del POS»)
+  if (!(await conPermiso('ventas.resincronizar', localId, esDelPOS(hasta) ? 'volver a traer las ventas' : 'resincronizar desde el Dragonfish')).ok) return;
   // Verificar si el mes del rango está cerrado
   const fechaCheck = new Date(desde + 'T12:00:00');
   const { data: cerrado } = await sb.from('meses_cerrados_ventas')
@@ -3206,6 +3211,12 @@ async function abrirCargaDragonfish(modo) {
   }
 
   if (!(await registrarQuien('ventas.resincronizar', localId, { desde, hasta, modo }))) return;
+  // (1-ene-2027) lo del 1-ene en adelante lo trae el POS; lo anterior sigue pidiéndose al Dragonfish
+  if (esDelPOS(hasta)) {
+    await _traerRangoDelPOS(localId, esDelPOS(desde) ? desde : CORTE_POS, hasta, label);
+    if (esDelPOS(desde)) return;
+    hasta = ULTIMO_DIA_DRAGONFISH;
+  }
   toast(`🐉 Pidiendo al servicio local (${label})…`);
   try {
     const { data: job, error } = await sb.from('dragonfish_jobs').insert({
@@ -3313,6 +3324,48 @@ async function cerrarMesActual() {
 }
 
 // Espera hasta que el job termine. Devuelve true si completó OK, false si falló o timeout.
+// ── (1-ene-2027) Corte del Dragonfish ───────────────────────────────
+// Desde el 1-ene-2027 se vende con el POS: la planilla la carga pos_planilla_volcar (la corre el POS cada
+// 15 minutos y al cerrar la caja). Para un día del 1-ene en adelante, cerrar un turno, cerrar el día y
+// «Resincronizar mes» le piden al POS los números del día en vez de pedírselos al Dragonfish y esperarlo.
+// (La base, además, ignora lo que mande el Dragonfish para esos días: trigger trg_vd_a_corte_dragonfish.)
+const CORTE_POS = '2027-01-01';
+const ULTIMO_DIA_DRAGONFISH = '2026-12-31';
+const esDelPOS = f => !!f && f >= CORTE_POS;
+
+/** Le pide al POS que vuelque a la planilla lo vendido en la fecha (vuelca los tres locales).
+ *  Tira un error si el POS no lo hizo (modo prueba, cruce apagado, sin conexión). */
+async function traerDelPOS(fecha) {
+  const { data, error } = await sb.rpc('pos_planilla_volcar', { p_fecha: fecha });
+  if (error) throw error;
+  if (!data || data.ok === false) throw new Error(data?.motivo || 'el POS no respondió');
+  return data;
+}
+
+/** Si el POS no tocó la fila del local (la cargaron a mano, o ya estaba cerrada), lo avisa. */
+function _avisarSalteoPOS(res, localId) {
+  const s = (res?.salteados || []).find(x => x.local === localId);
+  if (s && !/controlado/.test(s.motivo || '')) toast(`ℹ ${NOMBRE_LOCAL[localId] || localId}: el POS no cambió el día (${s.motivo})`);
+}
+
+/** «Resincronizar mes» desde enero de 2027: le pide al POS día por día, hasta hoy. */
+async function _traerRangoDelPOS(localId, d1, d2, label) {
+  const hoy = hoyISO();
+  const fin = d2 < hoy ? d2 : hoy;
+  toast(`🧾 Trayendo del POS (${label})…`);
+  let ok = 0, error = null;
+  for (let d = new Date(d1 + 'T12:00:00'); ; d.setDate(d.getDate() + 1)) {
+    const f = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (f > fin) break;
+    try { _avisarSalteoPOS(await traerDelPOS(f), localId); ok++; }
+    catch (e) { error = e; break; }
+  }
+  if (error) toast(`✗ No se pudo traer del POS: ${errTxt(error)}`, true);
+  else toast(`✓ ${LOCALES[localId]?.nombre || localId} ${label}: ${ok} día(s) traídos del POS`);
+  cargar();
+  chequearMesesListosParaCerrar();
+}
+
 async function esperarJob(jobId, timeoutSec) {
   const t0 = Date.now();
   while ((Date.now() - t0) < timeoutSec * 1000) {
@@ -3383,9 +3436,30 @@ async function reabrirMesActual() {
 // apagada), NO se puede cerrar: los números estarían congelados a mitad
 // del día (pasó el 3-ago en Unicenter y el 5-ago en Alcorta). Solo el
 // admin puede forzar el cierre, con confirmación explícita.
-async function _confirmarCierreSinSync(err, localId) {
+async function _confirmarCierreSinSync(err, localId, origen) {
   // (16-nov) el motivo en castellano simple (antes iba el mensaje técnico, a veces en inglés)
   const detalle = (err && err.message) ? `\n\nMotivo: ${errTxt(err)}` : '';
+  // (1-ene-2027) desde el corte, los números del día los trae el POS
+  if (origen === 'pos') {
+    if (session?.isAdmin) {
+      return confirm('⚠ NO se pudieron traer las ventas del día desde el POS.\n\n'
+        + 'Los números de la planilla pueden estar INCOMPLETOS (falta lo vendido desde la '
+        + 'última carga automática, que el POS hace cada 15 minutos).\n\n'
+        + '¿Cerrar IGUAL con los datos actuales? (solo admin)' + detalle);
+    }
+    alert('⚠ No se pudieron traer las ventas del día desde el POS.\n\n'
+      + 'El cierre se CANCELA para no guardar números incompletos.\n\n'
+      + 'Probá de nuevo en unos minutos y si sigue igual avisale a JP.' + detalle);
+    try {
+      sb.functions.invoke('enviar-push', { body: {
+        empleado_id: 3, app: 'ventas',
+        title: '🛑 Cierre bloqueado sin datos del POS',
+        body: `${(localId || session?.local_id || '?').toUpperCase()}: se intentó cerrar y el POS no devolvió las ventas del día.${detalle.replace(/\n+/g, ' ')}`,
+        tag: 'cierre-sin-pos-' + (localId || session?.local_id || 'x'),
+      }});
+    } catch (_) {}
+    return false;
+  }
   if (session?.isAdmin) {
     return confirm('⚠ NO se pudo sincronizar con Dragonfish.\n\n'
       + 'Los números de la planilla pueden estar INCOMPLETOS (si el sistema '
@@ -3423,6 +3497,15 @@ async function cerrarTurnoAhora(fecha, localId) {
     : (session?.oficina ? `oficina:${session.email}` : (session?.personal ? `personal:${session.email}` : `local:${localId}`));
   if (verComo()) { toast(AVISO_VER_COMO, true); return; }   // (16-nov) el pre-sync ya graba (dragonfish_jobs)
 
+  // (1-ene-2027) desde el corte, los números del día los trae el POS (no se espera al Dragonfish)
+  if (esDelPOS(fecha)) {
+    toast('🧾 Trayendo las ventas del día desde el POS…');
+    try { _avisarSalteoPOS(await traerDelPOS(fecha), localId); }
+    catch (e) {
+      console.warn('POS: no se pudieron traer las ventas del día:', e);
+      if (!(await _confirmarCierreSinSync(e, localId, 'pos'))) return;
+    }
+  } else {
   // PRE-SYNC 1/2: forzar sync de Dragonfish para el DÍA actual antes de cerrar.
   // Esto trae las últimas ventas que estaban en proceso/sin sincronizar.
   toast('🐉 Sincronizando ventas del día...');
@@ -3444,6 +3527,7 @@ async function cerrarTurnoAhora(fecha, localId) {
   } catch (e) {
     console.warn('pre-sync Dragonfish falló:', e);
     if (!(await _confirmarCierreSinSync(e, localId))) return;
+  }
   }
 
   // (jul 2026) El cruce MP se sacó del cierre de turno por el lag de
@@ -3728,6 +3812,15 @@ async function cerrarDiaAhora(fecha, localId) {
     : (session?.oficina ? `oficina:${session.email}` : (session?.personal ? `personal:${session.email}` : `local:${localId}`));
   if (verComo()) { toast(AVISO_VER_COMO, true); return; }   // (16-nov) el pre-sync ya graba (dragonfish_jobs)
 
+  // (1-ene-2027) desde el corte, los números del día los trae el POS (no se espera al Dragonfish)
+  if (esDelPOS(fecha)) {
+    toast('🧾 Trayendo las ventas del día desde el POS…');
+    try { _avisarSalteoPOS(await traerDelPOS(fecha), localId); }
+    catch (e) {
+      console.warn('POS: no se pudieron traer las ventas del día:', e);
+      if (!(await _confirmarCierreSinSync(e, localId, 'pos'))) return;
+    }
+  } else {
   // PRE-SYNC Dragonfish del día actual
   toast('🐉 Sincronizando ventas del día...');
   try {
@@ -3746,6 +3839,7 @@ async function cerrarDiaAhora(fecha, localId) {
   } catch (e) {
     console.warn('pre-sync Dragonfish falló:', e);
     if (!(await _confirmarCierreSinSync(e, localId))) return;
+  }
   }
 
   // (14-nov) «📷 Registra quién»: queda anotada la persona elegida en «¿Quién cierra?» (no se pregunta dos veces)
@@ -3796,7 +3890,7 @@ async function verificarArqueoAyer(fecha, localId) {
     } else {
       const difFmt = (+dif < 0 ? '-' : '+') + '$' + Math.abs(+dif).toLocaleString('es-AR');
       alert(`⚠ Arqueo MP de AYER (${fmtFecha(fAyer)}) en ${localId.toUpperCase()}\n\n`
-          + `Diferencia de ${difFmt} entre Dragonfish y la cuenta MP.\n\n`
+          + `Diferencia de ${difFmt} entre ${esDelPOS(fAyer) ? 'lo cobrado en el POS' : 'Dragonfish'} y la cuenta MP.\n\n`
           + `Esta diferencia es definitiva (MP ya tiene todos los pagos de ayer).`);
       // Push a las encargadas del local (por si cerró otra persona, queda registro)
       sb.functions.invoke('enviar-push', {
@@ -4573,8 +4667,8 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {});
 }
 </script>
-<script src="manual.js?v=67"></script>
-<script src="reporte.js?v=24"></script>
+<script src="manual.js?v=68"></script>
+<script src="reporte.js?v=25"></script>
 <script src="adorno-tablas.js?v=cae6bdbf"></script>
 </body>
 </html>
